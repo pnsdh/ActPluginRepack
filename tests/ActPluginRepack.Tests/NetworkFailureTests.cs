@@ -353,7 +353,9 @@ public sealed class CsvStaleTests
 
         var ex = Assert.Throws<ToolException>(() => csv.Collect(client));
         Assert.Contains(@"input\csv\", ex.Message);
-        var chinese = Assert.Throws<ToolException>(() => csv.CollectChinese(_ => null));
-        Assert.Contains(@"input\csv\", chinese.Message);
+        // 클라이언트가 없는 cn/tc 는 단계 경고(예외)로 만들지 않고 출처 보고에만 남긴다 — 사용자가 할 일이 없으므로
+        csv.CollectChinese(_ => null);
+        Assert.Contains("전에 받은 것을 그대로", csv.Sources["cn"]);
+        Assert.Contains("전에 받은 것을 그대로", csv.Sources["tc"]);
     }
 }

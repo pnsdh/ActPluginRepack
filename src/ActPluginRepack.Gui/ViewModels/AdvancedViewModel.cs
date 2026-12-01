@@ -42,7 +42,7 @@ internal sealed partial class AdvancedViewModel : ObservableObject
         ("ida", "IDA",
          "IDA 로 exe 를 분석해 직접 추출합니다(약 5분, 기본은 같은 버전 중국판 exe 한 번). IDA 9 이상이 필요하며, 앞의 출처가 모두 없을 때 씁니다(간편 모드에서는 쓰지 않음). 'IDA 결과 우선'이나 교차 확인을 고르면 항상 돌립니다."),
         ("oxidizer", "xiv-data-oxidizer",
-         "설치된 클라이언트에서 직접 추출합니다(git + Rust 필요). 평소에는 설정에서 켰을 때 SharpVision 대신 쓰고, 교차 확인 때는 설정에 없어도 받아서 빌드해 SharpVision 과 견줍니다. 결과는 SharpVision 과 같습니다."),
+         "설치된 클라이언트에서 직접 추출합니다(git, Rust, Visual Studio C++ 빌드 도구 필요). 평소에는 설정에서 켰을 때 SharpVision 대신 쓰고, 교차 확인 때는 설정에 없어도 받아서 빌드해 SharpVision 과 견줍니다. 결과는 SharpVision 과 같습니다."),
         ("sharpvision", "SharpVision",
          "설치된 클라이언트에서 직접 추출합니다. 설정에 경로가 없으면 최신 릴리스를 받아 씁니다."),
         ("datamining", "datamining 저장소",
@@ -102,7 +102,7 @@ internal sealed partial class AdvancedViewModel : ObservableObject
 
     private void OnOptionChanged(string? name)
     {
-        if (name == nameof(Overwrite)) OnPropertyChanged(nameof(NonDefaultText));
+        if (name is nameof(Overwrite) or nameof(UnifyOpcodes)) OnPropertyChanged(nameof(NonDefaultText));
         if (name == null || !SavedProperties.Contains(name)) return;
         OnPropertyChanged(nameof(BuildCsvEnabled));
         OnPropertyChanged(nameof(NonDefaultText));
@@ -147,6 +147,7 @@ internal sealed partial class AdvancedViewModel : ObservableObject
             var list = Capture().Differences(name => Sources.FirstOrDefault(s => s.Name == name)?.Label ?? name,
                                              region => IdaTargets.FirstOrDefault(x => x.Key == region).Value ?? region, HasIda);
             if (Overwrite) list.Add("캐시 무시");
+            if (UnifyOpcodes && Opcodes) list.Add("통합 지역 opcode 맞추기"); // (opcode 수집을 끄면 하는 일이 없는 꺼진 칸)
             return list.Count > 0 ? $"기본과 다른 선택: {string.Join(", ", list)}" : null;
         }
     }
@@ -205,6 +206,9 @@ internal sealed partial class AdvancedViewModel : ObservableObject
     public bool CsvEnabled => !ServerExe;
     [ObservableProperty] private bool _serverAllRegions; // 그때 설치하지 않은 지역(글로벌·한국·중국)의 exe 도 받아 점검
     [ObservableProperty] private bool _crossCheck;       // 가능한 모든 수단으로 교차 확인 (배포 전 점검)
+    // 통합 지역 opcode 맞추기 — 그때그때 쓰는 것이라 "캐시 무시"처럼 저장하지 않는다 (켜 둔 채 잊으면 다음 패치에 아직 패치되지 않은
+    // 지역까지 다른 지역 값이 들어간다)
+    [ObservableProperty] private bool _unifyOpcodes;
     [ObservableProperty] private bool _hasIda;
     [ObservableProperty] private bool _hasLocalDiff;
     // 직접 추출을 못 고르는 이유 (도구를 찾지 못함 / 꺼 둠)
@@ -228,6 +232,7 @@ internal sealed partial class AdvancedViewModel : ObservableObject
     {
         Apply(new AdvancedOptions());
         Overwrite = false;
+        UnifyOpcodes = false;
         HotfixTag = "";
         OnOptionChanged(nameof(Sources)); // 한 번에 저장
     }
@@ -287,7 +292,7 @@ internal sealed partial class AdvancedViewModel : ObservableObject
         }
         // 준비를 다시 하지 않으면 지금 기록으로 패치 번호를 구할 수 있는지 미리 본다 (못 구하면 빌드·설치를 다 한 뒤에야 알게 된다)
         if (DoHotfix && HotfixTag.Trim().Length == 0 && !AnyPrepare && MaterialState.Load(AppState.Workspace) is { } prepared &&
-            HotfixPackage.PatchTag(prepared.GameVersions) == null)
+            HotfixPackage.PatchTag(prepared) == null)
         {
             Notice = "게임 버전에 맞는 패치 번호를 알 수 없습니다(대응표가 아직 갱신되지 않음). hotfix 아래의 패치 번호 칸에 7.58 처럼 적으세요.";
             return;

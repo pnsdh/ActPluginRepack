@@ -88,7 +88,12 @@ internal static class LocalDiff
             File.WriteAllText(Path.Combine(work, "vtable_diff.log"), r.Stderr);
             if (r.Code != 0 || !r.Stdout.TrimStart().StartsWith('['))
             {
-                string hint = r.Stderr.Contains("never got synced") ? " radare2 와 r2pipe 가 통신하지 못했습니다. 다시 시도하세요." : "";
+                // 패킷 처리 표의 크기가 다름 = 이번 패치에서 서버 패킷이 늘거나 줄었다 (7.58h: 775 -> 776, 공개 대응표에 old 가 빈
+                // 새 opcode 0x10a). 끼어든 자리를 자동으로 알 수 없어 스크립트가 일부러 거부한다 — radare2 의 잘못이 아니다
+                string hint = r.Stderr.Contains("never got synced") ? " radare2 와 r2pipe 가 통신하지 못했습니다. 다시 시도하세요."
+                    : r.Stderr.Contains("vtables have different sizes") ? " 이번 패치에서 서버 패킷 수가 바뀌어 opcodediff 가 대응표를 만들지 않습니다 " +
+                                                                          "(정상 — 공개 자료로 정합니다. 고급 모드에서는 IDA 로도 정할 수 있습니다)."
+                    : "";
                 throw new ToolException($"{what} 이(가) 실패했습니다 (종료 코드 {r.Code}).{hint} " +
                                         $"자세한 내용은 {Path.Combine(work, "vtable_diff.log")} 에 있습니다. 마지막 출력: {Proc.LastLine(r.Stderr)}");
             }

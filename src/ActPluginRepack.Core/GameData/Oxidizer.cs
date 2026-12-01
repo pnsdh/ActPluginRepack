@@ -15,6 +15,16 @@ internal static class Oxidizer
     // 실행 파일 경로와 스키마 폴더. 쓸 수 없으면 ToolException.
     public sealed record Tool(string Exe, string Schemas, string SchemaRev);
 
+    // Rust 의 Windows 기본(MSVC) 툴체인은 Visual Studio 의 C++ 빌드 도구(link.exe)로 링크한다 — Visual Studio 를 지우면 같이
+    // 없어진다(VS Code 로는 안 됨). 없으면 rustc 가 "link.exe not found" 를 내고, Git Bash 에서 실행하면 PATH 의 GNU coreutils
+    // link 가 대신 불려 "link: extra operand" 로 실패한다. 둘 다 "Rust 필요"가 아니라 빌드 도구가 없다고 알린다.
+    internal const string NoLinkerHint =
+        "Visual Studio 의 C++ 빌드 도구(MSVC 링커 link.exe)가 없습니다. Build Tools for Visual Studio 에서 'C++를 사용한 데스크톱 개발'을 " +
+        "설치하세요 (Visual Studio 본체는 필요 없음, VS Code 로는 안 됨)";
+
+    internal static bool LinkerMissing(string stderr) =>
+        stderr.Contains("`link.exe` not found", StringComparison.Ordinal) || stderr.Contains("link: extra operand", StringComparison.Ordinal);
+
     public static Tool Prepare(Workspace ws, string setting)
     {
         bool managed = setting.Equals("true", StringComparison.OrdinalIgnoreCase);
@@ -44,16 +54,21 @@ internal static class Oxidizer
         else if (!File.Exists(Path.Combine(src, "Cargo.toml")))
             throw new ToolException($"xiv-data-oxidizer 소스 폴더가 아닙니다 (Cargo.toml 없음): {src}");
 
+        bool noLinker = false;
         try
         {
             // 바뀐 게 없으면 1초 안에 끝난다
-            Proc.Check(Proc.Run("cargo", ["build", "--release", "--quiet"], src), "cargo build");
+            var r = Proc.Run("cargo", ["build", "--release", "--quiet"], src);
+            noLinker = r.Code != 0 && LinkerMissing(r.Stderr);
+            Proc.Check(r, "cargo build");
         }
         catch (Exception ex) when (ex is ToolException or System.ComponentModel.Win32Exception)
         {
             if (!File.Exists(exe))
-                throw new ToolException($"xiv-data-oxidizer 를 빌드하지 못했습니다 (Rust 필요, https://rustup.rs): {ex.Message}");
-            Log.Warn($"[csv] xiv-data-oxidizer 빌드 실패 - 이전 빌드 사용 ({ex.Message})");
+                throw new ToolException(noLinker
+                    ? $"xiv-data-oxidizer 를 빌드하지 못했습니다: {NoLinkerHint}"
+                    : $"xiv-data-oxidizer 를 빌드하지 못했습니다 (Rust 필요, https://rustup.rs): {ex.Message}");
+            Log.Warn($"[csv] xiv-data-oxidizer 빌드 실패 - 이전 빌드 사용 ({(noLinker ? NoLinkerHint : ex.Message)})");
         }
 
         string schemas = Path.Combine(src, "schemas");

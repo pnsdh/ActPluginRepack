@@ -15,6 +15,18 @@ internal sealed record OpcodeSet(string Source, Dictionary<string, int> Server, 
     // WithFilled 로 만든 출처 이름 -> (고른 출처, 보충했는지)
     public static (string Source, bool Filled) SplitFilled(string source) =>
         source.EndsWith(FilledSuffix, StringComparison.Ordinal) ? (source[..^FilledSuffix.Length], true) : (source, false);
+
+    // 통합 지역 opcode 맞추기로 다른 지역의 값을 넣었을 때: "<출처> (글로벌 7.58h 값)" (보충 표시는 그 뒤에 그대로)
+    public static string WithUnified(string source, string from)
+    {
+        var (s, filled) = SplitFilled(source);
+        return WithFilled($"{s} ({from} 값)", filled);
+    }
+
+    // WithUnified 로 만든 출처 이름(보충 표시를 뗀 것) -> (고른 출처, 어느 지역 몇 버전 값인지)
+    public static (string Source, string? From) SplitUnified(string source) =>
+        System.Text.RegularExpressions.Regex.Match(source, @"^(.+) \((\S+ \S+) 값\)$") is { Success: true } m
+            ? (m.Groups[1].Value, m.Groups[2].Value) : (source, null);
 }
 
 // 표준 이름 = Yarukon ffxiv_opcode_finder 의 ServerZoneIpcType 이름. 출력 형식마다 이름이 달라 여기서 잇는다.

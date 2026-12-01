@@ -242,6 +242,7 @@ internal static class Jobs
                 ServerExe = o.ServerExe,
                 ServerAllRegions = o.ServerExe && o.ServerAllRegions,
                 CrossCheck = o.CrossCheck,
+                UnifyOpcodes = o.Opcodes && o.UnifyOpcodes,
             };
             var r = await Runner.RunLocked(vm, ws, ct, () => Prepare.Run(ws, options));
             vm.HasSources = SourcesViewModel.Available(ws);
@@ -321,7 +322,7 @@ internal static class Jobs
             hotfix = await Runner.RunLocked(vm, ws, ct, () =>
             {
                 // 패치 번호를 대응표에서 못 구하면 Core 는 "--tag 로 지정"을 안내한다 — 화면에서는 hotfix 아래 칸에 적는다
-                if (tag == null && MaterialState.Load(ws) is { } prepared && HotfixPackage.PatchTag(prepared.GameVersions) == null)
+                if (tag == null && MaterialState.Load(ws) is { } prepared && HotfixPackage.PatchTag(prepared) == null)
                     throw new ToolException("게임 버전에 맞는 패치 번호를 알 수 없어(대응표가 아직 갱신되지 않음) 배포 묶음을 만들지 못했습니다. " +
                                             "hotfix 아래의 패치 번호 칸에 7.58 처럼 적고, 다른 작업은 끈 채 hotfix 만 다시 실행하세요.");
                 return HotfixPackage.Create(ws, tag);

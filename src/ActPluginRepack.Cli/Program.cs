@@ -131,6 +131,8 @@ internal static class Program
                          --cross-check (배포 전 점검: opcode 는 IDA 까지 모든 출처를 돌려 항목마다 견주고, 쓰일 시그니처는
                                         공식·upstream·SigRegen·ClientStructs 로, 게임 데이터는 SharpVision·oxidizer·공개 저장소로
                                         대조 - 결과는 sources / extras\crosscheck\)
+                         --unify-opcodes (통합 지역 opcode 맞추기: 글로벌·한국·중국 가운데 가장 새 버전으로 정한 지역의
+                                          opcode 를 나머지에도 넣음, 대만 제외 - 같은 패치가 곧 다른 지역에도 올 때 배포용)
                          --sources a,b (출처 제한: {Wrap(Prepare.AllSourceNames, 66, 28)})
                          exit 2: 깨진 후크 또는 시그니처 점검 실패,  exit 3: 준비 미완료 (opcode 미공개 등)
                          exit 5: 패치 불필요 (공식 플러그인이 이미 맞음 — install --official),  exit 6: 판단할 수 없음

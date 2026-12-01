@@ -23,9 +23,11 @@
 // idaFallback: 다른 출처가 모두 없을 때 IDA 를 돌릴지 (간편 모드는 false — IDA 는 고급 모드·명령줄에서만)
 // crossCheck: 교차 확인 — 공개본이 있어도 IDA 까지 모든 출처를 돌려 항목마다 출처끼리 견준다 (고르는 출처는 그대로).
 //             CrossCheckResults / WriteCrossCheckSets 로 보고한다.
+// unifyOpcodes: 통합 지역 opcode 맞추기 — 지역마다 정한 뒤, 통합 지역(CnOpcodes) 가운데 가장 새 게임 버전으로 정한 지역의 값을
+//             나머지 통합 지역에도 쓴다 (Unify — 같은 패치가 곧 다른 지역에도 올 때 하나의 패치본으로).
 internal sealed class OpcodeCollector(Workspace ws, string pluginPath, AppConfig config, bool forceIda, bool idaFallback,
                                        bool overwrite,
-                                       IReadOnlySet<string> sources, bool crossCheck = false) : IDisposable
+                                       IReadOnlySet<string> sources, bool crossCheck = false, bool unifyOpcodes = false) : IDisposable
 {
     // --sources 로 쓸 출처를 제한할 수 있다 (검증용). 이름: yarukon / opcodediff / localdiff / ida / karashiiro
     public static readonly string[] SourceNames = ["yarukon", "opcodediff", "localdiff", "ida", "karashiiro"];
@@ -37,6 +39,7 @@ internal sealed class OpcodeCollector(Workspace ws, string pluginPath, AppConfig
     private readonly Dictionary<string, Dictionary<int, int>?> _opcodediff = new(StringComparer.Ordinal); // 패치 -> diff
     private readonly List<(string Version, OpcodeSet Set)> _derivedSets = []; // 직접 추출(localdiff/IDA) 결과와 그 게임 버전
     private readonly Dictionary<string, OpcodeSet> _ida = new(StringComparer.OrdinalIgnoreCase); // IDA 작업 폴더 -> 결과
+    private readonly Dictionary<string, OpcodeSet> _idaUnified = new(StringComparer.Ordinal);   // 게임 버전 -> 통합 지역 exe 의 IDA 결과
     private Mono.Cecil.ModuleDefinition? _plugin;
     private bool _overlayTemplateTried;
     private string? _overlayTemplate; // OverlayPlugin 저장소의 opcodes.jsonc (틀, diff 로 채울 옛 목록)
@@ -172,6 +175,64 @@ internal sealed class OpcodeCollector(Workspace ws, string pluginPath, AppConfig
         if (_unconfirmedCandidates.Contains(region)) _unconfirmed.Add(region);
     }
 
+    // 통합 지역 opcode 맞추기에서 버전을 견줄 때 끝자리(한국 전용 중간 패치)는 보지 않는다 — 같은 빌드면 opcode 가 같다
+    private static string? UnifyBuild(string? version) => version == null ? null : GameVersion.BuildPart(version) ?? version;
+
+    // 통합 지역 opcode 맞추기의 기준: 통합 지역 결과 가운데 게임 버전(빌드)이 가장 새 것 (같으면 Region.All 순서 — 글로벌 먼저).
+    // 없으면 null
+    internal static ResolvedOpcodes? UnifyLead(IEnumerable<ResolvedOpcodes> resolved) =>
+        resolved.Where(r => r.Region.CnOpcodes && r.GameVersion != null)
+            .OrderByDescending(r => UnifyBuild(r.GameVersion), StringComparer.Ordinal).ThenBy(r => Array.IndexOf(Region.All, r.Region))
+            .FirstOrDefault();
+
+    // 통합 지역 opcode 맞추기를 했으면 그 기준 게임 버전 (hotfix 의 패치 번호를 이것으로 — 설치된 클라이언트보다 새 값을 넣었으므로)
+    public string? UnifiedTo { get; private set; }
+
+    // 기준 지역의 값을 다른 통합 지역(대만 제외)에도 쓴다. 이미 같은 빌드로 정한 지역은 그대로. 출처 이름에 어느 지역 몇 버전
+    // 값인지 남긴다 (출처 보고·hotfix 릴리스 설명에 그대로 나온다). 대조 결과도 실제로 넣은 값(기준 지역)의 것으로 바꾼다.
+    // 설치된 클라이언트의 지역을 덮었으면 그 게임이 같은 패치를 받기 전까지 맞지 않는다고 단계 경고로 알린다.
+    private void Unify(List<string> skipped)
+    {
+        if (UnifyLead(_resolved) is not { } lead)
+        {
+            Log.Warn("[opcode] 통합 지역 opcode 맞추기: 기준이 될 지역(글로벌·한국·중국)의 opcode 를 구하지 못해 하지 않음");
+            skipped.Add("통합 지역 opcode 맞추기: 기준이 될 지역의 opcode 를 구하지 못했습니다.");
+            return;
+        }
+        UnifiedTo = lead.GameVersion;
+        string label = GameVersions.RetailOf(lead.GameVersion!) ?? lead.GameVersion!;
+        var set = new OpcodeSet(OpcodeSet.WithUnified(lead.Set.Source, $"{lead.Region.Label} {label}"), lead.Set.Server, lead.Set.PatchLabel);
+        foreach (var region in Region.All.Where(r => r.CnOpcodes && r != lead.Region))
+        {
+            if (_resolved.Any(r => r.Region == region && UnifyBuild(r.GameVersion) == UnifyBuild(lead.GameVersion))) continue;
+            Log.Section($"[{region.Name}] 통합 지역 opcode 맞추기 - {lead.Region.Name} {lead.GameVersion} 값");
+            // 한 지역의 실패(파일 잠금 등)가 나머지 지역과 extras 를 막지 않게
+            try
+            {
+                if (!WriteMachina(region, set, requireComplete: true))
+                {
+                    skipped.Add($"{region.Label}: {lead.Region.Label} {label} 값으로 맞추지 못했습니다.");
+                    continue;
+                }
+            }
+            catch (Exception ex) when (Errors.Recoverable(ex))
+            {
+                Log.Warn($"[opcode] {region.Name} 통합 지역 opcode 맞추기 실패 - {ex.Message}");
+                skipped.Add($"{region.Label}: {lead.Region.Label} {label} 값으로 맞추지 못했습니다 ({ex.Message}).");
+                continue;
+            }
+            _resolved.RemoveAll(r => r.Region == region);
+            _resolved.Add(new ResolvedOpcodes(region, lead.GameVersion, set));
+            if (_comparisons.TryGetValue(lead.Region, out var compared)) _comparisons[region] = compared; else _comparisons.Remove(region);
+            if (_unconfirmed.Contains(lead.Region)) _unconfirmed.Add(region); else _unconfirmed.Remove(region);
+            if (_crossSets.TryGetValue(lead.Region, out var cross)) _crossSets[region] = cross; else _crossSets.Remove(region);
+            if (_idaPossible.Contains(lead.Region)) _idaPossible.Add(region);
+            if (config.Clients.FirstOrDefault(c => c.Region == region) is { } client)
+                skipped.Add($"{region.Label}: 설치된 게임({client.Version})보다 새 {lead.Region.Label} {label} 값을 넣었습니다. " +
+                            $"{region.Label} 게임이 같은 패치를 받기 전까지 이 패치본은 {region.Label}에서 맞지 않습니다.");
+        }
+    }
+
     // 출처 하나의 실패(네트워크, 도구 없음, 형식 변경)는 그 출처만 건너뛰고 다음 출처로
     private T? Try<T>(string source, Func<T?> fetch) where T : class
     {
@@ -249,6 +310,7 @@ internal sealed class OpcodeCollector(Workspace ws, string pluginPath, AppConfig
                 }
             }
         }
+        if (unifyOpcodes) Unify(skipped);
 
         if (_resolved.Count == 0)
         {
@@ -402,6 +464,8 @@ internal sealed class OpcodeCollector(Workspace ws, string pluginPath, AppConfig
             .Where(s => s != null && s != primary).Select(s => s!).Distinct().ToList();
         _comparisons[region] = [];
         foreach (var other in others) CrossCheck(region, primary, other, other == karashiiro && k is { Verified: false });
+        // 교차 확인 때문에만 돌린 IDA 도 대조 결과에는 보인다 (출처 보고의 opcode 칸이 "다른 출처 없음"이 되지 않게) — 고르기·보충에는 안 씀
+        if (idaCross != null && idaCross != primary && !others.Contains(idaCross)) CrossCheck(region, primary, idaCross);
         var filled = new List<string>();
         // 보충은 이번 버전 것으로 확인된 출처에서만 (확인되지 않은 karashiiro 는 대조에만 쓴다)
         var fillers = others.Where(o => o != karashiiro || k is { Verified: true }).ToList();
@@ -446,6 +510,13 @@ internal sealed class OpcodeCollector(Workspace ws, string pluginPath, AppConfig
     private OpcodeSet RunIda(GameClient client)
     {
         string version = client.Version!;
+        // 통합 지역은 같은 버전이면 opcode 가 같다 — 분석 대상(중국판)을 받지 못해 지역마다 자기 exe 로 돌게 되면 같은 결과를
+        // 두 번 만든다(분석 한 번에 약 4분). 같은 버전의 다른 통합 지역 결과가 있으면 그것을 쓴다
+        if (client.Region!.CnOpcodes && _idaUnified.TryGetValue(version, out var same))
+        {
+            Log.Note($"[opcode] IDA: 같은 버전의 다른 지역 분석 결과 사용 ({same.Source})");
+            return same;
+        }
         var (target, exe) = IdaTarget(client, config, (region, v) => Thaliak.SnapshotExe(ws, region, v));
         string workDir = Ida.WorkDir(ws, target, version);
         if (_ida.TryGetValue(workDir, out var done))
@@ -454,7 +525,9 @@ internal sealed class OpcodeCollector(Workspace ws, string pluginPath, AppConfig
             return done;
         }
         if (target != client.Region) Log.Note($"[opcode] IDA: 같은 버전의 {target.Name} exe 로 분석 (opcode 동일)");
-        return _ida[workDir] = Ida.FindOpcodes(Ida.ResolveIdat(config.Ida!), workDir, exe, target, overwrite);
+        var set = _ida[workDir] = Ida.FindOpcodes(Ida.ResolveIdat(config.Ida!), workDir, exe, target, overwrite);
+        if (target.CnOpcodes) _idaUnified[version] = set;
+        return set;
     }
 
     // opcodediff 공개 diff(직전 버전 -> 이번 버전)
@@ -544,7 +617,7 @@ internal sealed class OpcodeCollector(Workspace ws, string pluginPath, AppConfig
             var used = old.Where(kv => OpcodeNames.Used.Contains(kv.Key)).ToList();
             if (used.Count == 0 || used.Count(kv => map.ContainsKey(kv.Value)) < used.Count * 0.9)
             {
-                Log.Note($"[opcode] {source}: {what} 가 맞댄 옛 출시 값이 아닌 듯 - 채우는 데 쓰지 않음");
+                Log.Note($"[opcode] {source}: {what} 의 값이 맞댄 옛 출시 것이 아닌 듯 - 채우는 데 쓰지 않음");
                 continue;
             }
             foreach (var (name, old2) in old.Where(kv => wanted.Contains(kv.Key)))
@@ -628,7 +701,7 @@ internal sealed class OpcodeCollector(Workspace ws, string pluginPath, AppConfig
             int hit = used.Count(kv => map.ContainsKey(kv.Value));
             if (used.Count == 0 || hit < used.Count * need)
             {
-                Log.Note($"[opcode] {source}: {what} 가 직전 버전({prev.Retail}) 값이 아닌 듯 ({hit}/{used.Count}) - 건너뜀");
+                Log.Note($"[opcode] {source}: {what} 의 값이 직전 버전({prev.Retail}) 것이 아닌 듯 ({hit}/{used.Count}) - 건너뜀");
                 continue;
             }
             var server = old.Where(kv => map.ContainsKey(kv.Value))

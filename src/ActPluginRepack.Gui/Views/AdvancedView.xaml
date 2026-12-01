@@ -48,7 +48,7 @@
             <!-- 저장된 선택 중 기본과 다른 것 (다음 패치 날까지 남아 결과를 조용히 바꾸지 않게 보인다. 없으면 숨김) -->
             <TextBlock Text="{Binding NonDefaultText, Converter={StaticResource KeepAll}}" Style="{StaticResource Caption}" FontSize="13" Margin="0,6,0,0"
                        Visibility="{Binding NonDefaultText, Converter={StaticResource Visible}}"
-                       ToolTip="고른 작업과 옵션은 저장돼 다음에 열어도 그대로입니다. 기본으로 돌리려면 [선택 초기화]를 누르세요." />
+                       ToolTip="고른 작업과 옵션은 저장돼 다음에 열어도 그대로입니다(캐시 무시와 통합 지역 opcode 맞추기는 저장하지 않습니다). 기본으로 돌리려면 [선택 초기화]를 누르세요." />
             <!-- 설치·되돌리기 전에 ACT·게임이 켜져 있으면 넘어가지 않고 여기에 알린다 (없으면 숨김) -->
             <TextBlock Text="{Binding Notice, Converter={StaticResource KeepAll}}" Style="{StaticResource Body}" Margin="0,6,0,0"
                        Foreground="{DynamicResource SystemFillColorCautionBrush}"
@@ -102,8 +102,10 @@
                                   ToolTip="설치된 게임 대신 그 지역의 공식 패치 서버(Thaliak)에 올라온 최신 게임 exe 를 받아(지역마다 수십 MB) 시그니처 점검·복구와 로컬 opcodediff 를 합니다. 내 게임 버전은 보지 않습니다.&#10;&#10;· 게임을 업데이트하기 전에 미리 준비하거나, 한쪽 서버만 먼저 패치됐을 때 씁니다.&#10;· opcode 는 지역마다 그 지역의 최신 버전 것을 넣습니다.&#10;· 게임 데이터는 받을 수 없어 CSV 는 수집하지 않고, 빌드는 플러그인에 들어 있는 이름을 씁니다.&#10;· 대만판은 공식 패치 서버에서 받을 수 없어 설치된 클라이언트를 그대로 씁니다." />
                         <CheckBox Content="설치하지 않은 지역의 exe 도 받아 점검" IsChecked="{Binding ServerAllRegions}" Margin="22,1,0,1" IsEnabled="{Binding ServerExe}"
                                   ToolTip="글로벌·한국·중국판 가운데 설치하지 않은 지역의 최신 exe 도 공식 패치 서버에서 받아, 고친 시그니처가 그 지역에서도 맞는지 확인합니다. 하지 않는 서버까지 확인한 배포용 패치본을 만들 때 켭니다.&#10;&#10;· 이 플러그인은 메모리 시그니처와 패킷 후크를 글로벌·한국·중국판이 같이 쓰므로, 모든 exe 에서 맞는 것만 씁니다.&#10;· 중국판도 들어갑니다. 해루봇의 중국 서버용 폴더는 이 플러그인이 아니라 따로 고친 플러그인(TundraWork)을 쓰므로 보통은 필요 없고, 중국판이 한국보다 옛 버전인 시기에는 모두에 맞는 시그니처를 찾지 못해 복구가 실패할 수 있습니다.&#10;· 끄고 있어도 설치하지 않은 지역의 opcode 는 같은 버전의 공개 자료로 넣습니다.&#10;· 대만판은 공식 패치 서버에서 받을 수 없습니다." />
+                        <CheckBox Content="통합 지역 opcode 를 가장 새 버전으로 맞추기" IsChecked="{Binding UnifyOpcodes}" IsEnabled="{Binding Opcodes}" ToolTipService.ShowOnDisabled="True"
+                                  ToolTip="글로벌·한국·중국판 가운데 가장 새 게임 버전으로 정한 지역의 opcode 를 나머지 지역에도 넣습니다. 같은 패치가 곧 다른 지역에도 올 때, 하나의 패치본으로 모든 지역에 미리 대응하는 배포용입니다.&#10;&#10;· 예: 글로벌만 먼저 7.58h 로 패치되고 한국·중국이 곧 같은 패치를 받을 때.&#10;· 아직 패치되지 않은 지역에서는 그 사이 이 패치본의 opcode 가 맞지 않습니다.&#10;· 대만판은 opcode 가 달라 넣지 않습니다. 이미 같은 버전인 지역은 그대로 둡니다.&#10;· 어느 지역 몇 버전 값을 넣었는지는 [출처] 화면과 배포 묶음의 릴리스 설명에 남습니다.&#10;· 그때그때 쓰는 옵션이라 저장하지 않습니다 (프로그램을 다시 켜면 꺼져 있습니다)." />
                         <CheckBox Content="가능한 모든 수단으로 교차 확인 (배포 전 점검)" IsChecked="{Binding CrossCheck}"
-                                  ToolTip="고친 플러그인을 배포하기 전에, 쓸 수 있는 모든 수단을 돌려 서로 맞는지 확인합니다. 고르는 값과 판단은 그대로이고, 다른 것이 있으면 경고와 [출처] 화면의 '교차 확인'에 남깁니다.&#10;&#10;· opcode: 공개본이 있어도 IDA(약 5분)와 로컬 opcodediff 까지 모든 출처를 돌려 항목마다 견줍니다. 출처마다의 값은 작업 폴더의 extras\crosscheck 에 남습니다.&#10;· 시그니처: 쓰일 시그니처마다 공식 패턴, upstream deucalion, 직전 버전 exe 와 비교해 다시 만든 것(SigRegen), ClientStructs 이름(메모리)으로 같은 곳을 가리키는지 대조합니다. 직전 버전 exe 를 받을 수 있습니다.&#10;· 게임 데이터: SharpVision, xiv-data-oxidizer(설정에 없어도 받아서 빌드 — git·Rust 필요), 공개 저장소로 모두 구해 플러그인에 들어갈 이름 목록으로 견줍니다.&#10;· 아래 데이터 소스에서 끈 출처(시그니처의 upstream·SigRegen 포함)는 교차 확인에서도 빠집니다.&#10;· 고친 플러그인 배포 묶음(hotfix)은 교차 확인을 했는지, 다른 것이 있었는지를 경고와 릴리스 설명에 남깁니다.&#10;· 다른 것이 나오면 [출처] 화면에서 복사해 검토하세요. 출처 하나가 틀리는 경우가 있습니다." />
+                                  ToolTip="고친 플러그인을 배포하기 전에, 쓸 수 있는 모든 수단을 돌려 서로 맞는지 확인합니다. 고르는 값과 판단은 그대로이고, 다른 것이 있으면 경고와 [출처] 화면의 '교차 확인'에 남깁니다.&#10;&#10;· opcode: 공개본이 있어도 IDA(약 5분)와 로컬 opcodediff 까지 모든 출처를 돌려 항목마다 견줍니다. 출처마다의 값은 작업 폴더의 extras\crosscheck 에 남습니다.&#10;· 시그니처: 쓰일 시그니처마다 공식 패턴, upstream deucalion, 직전 버전 exe 와 비교해 다시 만든 것(SigRegen), ClientStructs 이름(메모리)으로 같은 곳을 가리키는지 대조합니다. 직전 버전 exe 를 받을 수 있습니다.&#10;· 게임 데이터: SharpVision, xiv-data-oxidizer(설정에 없어도 받아서 빌드 — git·Rust·Visual Studio C++ 빌드 도구 필요), 공개 저장소로 모두 구해 플러그인에 들어갈 이름 목록으로 견줍니다.&#10;· 아래 데이터 소스에서 끈 출처(시그니처의 upstream·SigRegen 포함)는 교차 확인에서도 빠집니다.&#10;· 고친 플러그인 배포 묶음(hotfix)은 교차 확인을 했는지, 다른 것이 있었는지를 경고와 릴리스 설명에 남깁니다.&#10;· 다른 것이 나오면 [출처] 화면에서 복사해 검토하세요. 출처 하나가 틀리는 경우가 있습니다." />
                     </StackPanel>
                 </ui:Card>
 

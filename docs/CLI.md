@@ -55,7 +55,9 @@ dotnet $cli restore     # 마지막 설치 하나를 그 직전으로 (개발·�
   새로 받고 이전 것은 지움).
 - `oxidizer` (선택): SharpVision 대신 [xiv-data-oxidizer](https://github.com/fae-industries/xiv-data-oxidizer) 로 CSV 를
   추출한다(결과는 SharpVision 과 바이트 단위로 같음). 릴리스 바이너리가 없어 소스를 빌드하므로 **git 과 Rust**
-  ([rustup](https://rustup.rs))가 필요하다. `true` 면 `tools\xiv-data-oxidizer\` 에 받아 실행마다 소스·스키마
+  ([rustup](https://rustup.rs))가 필요하다. Rust 의 Windows 기본 툴체인은 Visual Studio 의 C++ 빌드 도구(MSVC 링커)로 링크하므로
+  [Build Tools for Visual Studio](https://visualstudio.microsoft.com/visual-cpp-build-tools/) 의 "C++를 사용한 데스크톱 개발"도
+  있어야 한다(Visual Studio 본체는 필요 없고 VS Code 로는 안 됨 — 없으면 그렇다고 알린다). `true` 면 `tools\xiv-data-oxidizer\` 에 받아 실행마다 소스·스키마
   ([EXDSchema](https://github.com/xivdev/EXDSchema))를 갱신하고, 문자열이면 직접 관리하는 clone 폴더(빌드만 하고 git 은
   건드리지 않음). 실패하면 SharpVision 으로 넘어간다. 교차 확인(`--cross-check`) 때는 설정에 없어도 받아서 빌드해 SharpVision 과 견준다.
 - `localDiff` (선택, 기본 켜짐): opcode 공개 전에 opcodediff 를 로컬에서 실행한다
@@ -103,7 +105,8 @@ dotnet $cli replay --version 2026.10.06.0000.0000    # (개발용) 지난 패치
 **prepare 옵션**: `--plugin <경로>` / `--no-plugin` / `--no-csv` / `--no-opcodes` / `--no-snapshot` / `--no-sigcheck` /
 `--no-repair` / `--server-exe` (설치된 게임 대신 그 지역의 공식 패치 서버 최신 exe 로, CSV 없이 —
 [공식 패치 서버 exe 로 준비](HowItWorks.md#공식-패치-서버-exe-로-준비)) / `--all-regions` (`--server-exe` 에서 설치하지 않은 지역(글로벌·한국·중국)의 exe 도 점검) / `--cross-check` (배포 전 점검: 모든 출처·수단을 돌려 서로 맞는지 —
-[교차 확인](HowItWorks.md#교차-확인)) / `--ida` (IDA 로 직접 추출해 그 결과를 우선) / `--ida-target <지역>` / `--overwrite`
+[교차 확인](HowItWorks.md#교차-확인)) / `--unify-opcodes` (글로벌·한국·중국 가운데 가장 새 버전으로 정한 지역의 opcode 를 나머지에도 —
+[통합 지역 opcode 맞추기](HowItWorks.md#통합-지역-opcode-맞추기)) / `--ida` (IDA 로 직접 추출해 그 결과를 우선) / `--ida-target <지역>` / `--overwrite`
 (SharpVision·oxidizer·IDA 캐시와 받은 파일 기억을 무시하고 다시) / `--sources a,b` (쓸 출처 제한, 검증용 — CSV:
 `oxidizer`·`sharpvision`·`datamining`·`xivdata`, opcode: `yarukon`·`opcodediff`·`localdiff`·`ida`·`karashiiro`, 시그니처 복구:
 `upstream`·`sigregen`; 한 분류의 이름이 없으면 그 분류는 전부 사용).

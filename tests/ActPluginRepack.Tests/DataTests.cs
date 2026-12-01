@@ -1,5 +1,15 @@
 namespace ActPluginRepack.Tests;
 
+// xiv-data-oxidizer 빌드 실패의 원인: MSVC 링커가 없음 (Visual Studio 를 지움) — PowerShell 과 Git Bash 에서 나오는 모양 둘 다
+public class OxidizerBuildTests
+{
+    [Theory]
+    [InlineData("error: linker `link.exe` not found\n  = note: program not found", true)]
+    [InlineData("  = note: link: extra operand 'C:\\\\x\\\\build_script_build.o'\n          Try 'link --help'", true)]
+    [InlineData("error[E0425]: cannot find value `x` in this scope", false)]
+    public void DetectsMissingMsvcLinker(string stderr, bool expected) => Assert.Equal(expected, Oxidizer.LinkerMissing(stderr));
+}
+
 public class CsvConverterTests
 {
     private static string Read(string dir, string name) => File.ReadAllText(Path.Combine(dir, name));

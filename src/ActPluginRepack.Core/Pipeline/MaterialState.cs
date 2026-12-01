@@ -20,7 +20,9 @@ internal sealed record MaterialState(
     // 교차 확인: null 이면 하지 않음, 비었으면 다른 것 없음, 아니면 출처·수단끼리 다른 항목 (hotfix 가 경고·릴리스 설명에)
     List<string>? CrossCheck = null,
     // 교차 확인에서 대조하지 못한 것 (분류째로 하지 않았거나 실패, 또는 대조할 짝이 없던 항목) — 있으면 hotfix 가 경고
-    List<string>? CrossCheckGaps = null)
+    List<string>? CrossCheckGaps = null,
+    // 통합 지역 opcode 맞추기를 했으면 그 기준 게임 버전 — hotfix 의 패치 번호는 이것으로 (설치된 클라이언트보다 새 값을 넣었으므로)
+    string? UnifiedTo = null)
 {
     public sealed record OpcodeInfo(string Source, int Changed, int Total, int Missing = 0);
 

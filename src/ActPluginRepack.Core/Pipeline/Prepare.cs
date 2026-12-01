@@ -37,6 +37,10 @@ internal sealed record PrepareOptions
     // (extras\crosscheck\ 에 출처마다의 값), 쓰일 시그니처는 공식·upstream·SigRegen·ClientStructs 로 같은 곳인지 대조한다.
     // 고르는 출처와 판단은 그대로 — 다른 것은 경고와 출처 보고로 알린다 (사람이나 Claude 가 보고 고치게). 고급 모드·CLI 전용.
     public bool CrossCheck { get; init; }
+    // true: 통합 지역 opcode 맞추기 — 글로벌·한국·중국 가운데 가장 새 게임 버전으로 정한 지역의 opcode 를 나머지 통합 지역에도
+    // 넣는다(대만 제외). 같은 패치가 곧 다른 지역에도 올 때(7.58h: 글로벌 먼저, 한국·중국 뒤에) 하나의 패치본으로 모두 대응하는
+    // 배포용 — 아직 패치되지 않은 지역은 그 사이 opcode 가 맞지 않는다. 고급 모드·CLI 전용 (화면은 저장하지 않음).
+    public bool UnifyOpcodes { get; init; }
 }
 
 internal enum StepStatus { Ok, Warning, Failed }
@@ -478,7 +482,8 @@ internal static class Prepare
     //   Report           출처 보고의 opcode 줄, Extras: 만든 extras 파일, CrossCheck: 교차 확인 줄 (하지 않았으면 null)
     private sealed record OpcodeStep(List<string> Missing, Exception? DownloadFailure, string? Problem,
                                      IReadOnlyDictionary<Region, OpcodeCollector.Outcome> Outcomes, List<Region> Unconfirmed,
-                                     List<SourceReport.Item> Report, List<string> Extras, List<SourceReport.Item>? CrossCheck);
+                                     List<SourceReport.Item> Report, List<string> Extras, List<SourceReport.Item>? CrossCheck,
+                                     string? UnifiedTo);
 
     // 4) opcode — input\opcodes\<지역>.txt + extras\
     private static OpcodeStep CollectOpcodes(Workspace ws, PrepareOptions o, string pluginPath, AppConfig config, GameCheck games,
@@ -488,7 +493,7 @@ internal static class Prepare
         Exception? opcodeFailure = null;
         string? opcodeProblem = null;
         using var opcodes = new OpcodeCollector(ws, pluginPath, config, o.ForceIda, o.IdaFallback, o.Overwrite, Pick(o, OpcodeCollector.SourceNames),
-                                                o.CrossCheck);
+                                                o.CrossCheck, o.UnifyOpcodes);
         foreach (var client in config.Clients)
         {
             Operation.ThrowIfCancelled();
@@ -528,6 +533,8 @@ internal static class Prepare
                         ? skipped.Prepend($"{string.Join(", ", written.Select(w => $@"extras\{w}"))} 파일을 만들었습니다.")
                         : skipped));
         });
+        // 통합 지역 opcode 맞추기가 채운 클라이언트는 더 이상 "준비하지 못함"이 아니다 (그 지역의 값을 실제로 썼다)
+        missing.RemoveAll(name => config.Clients.FirstOrDefault(c => c.Name == name)?.Region is { } r && opcodes.Outcomes.ContainsKey(r));
         // 교차 확인: 출처마다의 값을 extras\crosscheck\ 에, 출처끼리 다른 항목을 보고에 (하지 않으면 지난 것을 지워 헷갈리지 않게)
         List<SourceReport.Item>? cross = null;
         if (o.CrossCheck) run.Step(CrossCheckStep + " opcode", () =>
@@ -551,7 +558,7 @@ internal static class Prepare
         return new OpcodeStep(missing, opcodeFailure, opcodeProblem, opcodes.Outcomes, [.. opcodes.Unconfirmed],
                               SourceReport.OpcodeItems(opcodes.Outcomes, opcodes.Comparisons, opcodes.Unconfirmed,
                                                        config.Clients.Where(c => c.Region != null).Select(c => c.Region!).ToHashSet()),
-                              extras, cross);
+                              extras, cross, opcodes.UnifiedTo);
     }
 
     // 5) CSV — 이름 표시용이라 실패해도 빌드는 가능 (경고)
@@ -634,11 +641,12 @@ internal static class Prepare
 
         // opcode 단계를 건너뛰었으면 이전 기록의 것을 이어받는다 (opcodeInfo 와 같이)
         var unconfirmed = opcodes != null ? opcodes.Unconfirmed.Select(r => r.Name).ToList() : sameBase ? previous!.Unconfirmed : null;
+        string? unifiedTo = opcodes != null ? opcodes.UnifiedTo : sameBase ? previous!.UnifiedTo : null;
         var outdated = games.Outdated;
         new MaterialState(DateTime.Now, pluginVersion, gameVersions, opcodeInfo, hooksOk, patchNeeded, memoryFixed,
             outdated.Count > 0 ? outdated.ToDictionary(c => c.Region.Name, c => c.Version) : null,
             unconfirmed is { Count: > 0 } ? unconfirmed : null, result.Outcome, o.ServerExe,
-            crossWarnings, crossGaps).Save(ws);
+            crossWarnings, crossGaps, unifiedTo).Save(ws);
         return result;
     }
 

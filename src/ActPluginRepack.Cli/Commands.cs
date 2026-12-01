@@ -168,7 +168,9 @@ internal static class Commands
     {
         var o = Options.Parse(args, ["--root", "--plugin", "--sources", "--ida-target"],
             ["--no-plugin", "--no-csv", "--no-opcodes", "--no-snapshot", "--no-sigcheck", "--no-repair", "--ida",
-             "--overwrite", "--server-exe", "--all-regions", "--cross-check"]);
+             "--overwrite", "--server-exe", "--all-regions", "--cross-check", "--unify-opcodes"]);
+        if (o.Flag("--unify-opcodes") && o.Flag("--no-opcodes"))
+            Log.Note("[prepare] --unify-opcodes 는 opcode 를 수집할 때만 씁니다 (--no-opcodes 라 하는 일 없음)");
         var ws = o.Workspace();
         using var _ = ws.Lock();
         var r = global::Prepare.Run(ws, new PrepareOptions
@@ -176,6 +178,7 @@ internal static class Commands
             ServerExe = o.Flag("--server-exe"),
             ServerAllRegions = o.Flag("--all-regions"),
             CrossCheck = o.Flag("--cross-check"),
+            UnifyOpcodes = o.Flag("--unify-opcodes"),
             Plugin = o.Get("--plugin"),
             UpdatePlugin = !o.Flag("--no-plugin"),
             Snapshot = !o.Flag("--no-snapshot"),

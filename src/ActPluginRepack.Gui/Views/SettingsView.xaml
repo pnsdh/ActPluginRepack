@@ -82,7 +82,7 @@
                         <Grid Margin="0,16,0,0">
                             <StackPanel>
                                 <TextBlock Text="xiv-data-oxidizer 로 CSV 추출" Style="{StaticResource FieldLabel}" />
-                                <TextBlock Style="{StaticResource Caption}" Text="SharpVision 대신 씁니다(git + Rust 필요)." />
+                                <TextBlock Style="{StaticResource Caption}" Text="SharpVision 대신 씁니다(git, Rust, Visual Studio C++ 빌드 도구 필요)." />
                             </StackPanel>
                             <ui:ToggleSwitch IsChecked="{Binding Oxidizer}" AutomationProperties.Name="xiv-data-oxidizer 로 CSV 추출" HorizontalAlignment="Right" />
                         </Grid>

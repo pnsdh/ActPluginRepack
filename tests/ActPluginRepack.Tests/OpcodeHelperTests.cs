@@ -3,6 +3,32 @@ namespace ActPluginRepack.Tests;
 // opcodediff 대응표 / Machina opcode 원문 고치기 / 배포 설명의 링크
 public class OpcodeDiffTests
 {
+    // 통합 지역 opcode 맞추기의 기준: 통합 지역 가운데 게임 버전이 가장 새 것, 같으면 글로벌 먼저. 대만·버전 모름은 기준이 아니다
+    [Fact]
+    public void UnifyLeadIsTheNewestUnifiedRegion()
+    {
+        ResolvedOpcodes R(Region region, string? version) => new(region, version, new OpcodeSet(region.Name, []));
+        Assert.Equal(Region.Global, OpcodeCollector.UnifyLead([R(Region.Korean, "2026.11.03.0000.0000"), R(Region.Global, "2026.11.25.0000.0000"),
+                                                               R(Region.TraditionalChinese, "2026.12.01.0000.0000")])!.Region);
+        Assert.Equal(Region.Global, OpcodeCollector.UnifyLead([R(Region.Korean, "2026.11.25.0000.0000"), R(Region.Global, "2026.11.25.0000.0000")])!.Region);
+        Assert.Equal(Region.Korean, OpcodeCollector.UnifyLead([R(Region.Korean, "2026.11.25.0000.0000"), R(Region.SimplifiedChinese, null)])!.Region);
+        Assert.Null(OpcodeCollector.UnifyLead([R(Region.TraditionalChinese, "2026.12.01.0000.0000")]));
+        // 한국 전용 중간 패치(끝자리만 다름)는 같은 빌드 — 한국을 더 새 것으로 보고 글로벌을 덮지 않는다
+        Assert.Equal(Region.Global, OpcodeCollector.UnifyLead([R(Region.Korean, "2026.11.03.0000.0001"), R(Region.Global, "2026.11.03.0000.0000")])!.Region);
+    }
+
+    // 맞춘 지역의 출처 이름: 보충 표시는 맨 뒤에 그대로 남고, 되돌려 나눌 수 있다
+    [Fact]
+    public void UnifiedSourceKeepsFilledMark()
+    {
+        string s = OpcodeSet.WithUnified(OpcodeSet.WithFilled("IDA global", true), "글로벌 7.58h");
+        Assert.Equal("IDA global (글로벌 7.58h 값) +보충", s);
+        var (unfilled, filled) = OpcodeSet.SplitFilled(s);
+        Assert.True(filled);
+        Assert.Equal(("IDA global", "글로벌 7.58h"), OpcodeSet.SplitUnified(unfilled));
+        Assert.Equal(("Yarukon CN_2026.11.03", (string?)null), OpcodeSet.SplitUnified("Yarukon CN_2026.11.03"));
+    }
+
     [Fact]
     public void UsesOnlyOneToOneEntries()
     {
@@ -77,7 +103,38 @@ public class HotfixLinkTests
 {
     [Fact]
     public void PatchTagOfNothingIsNull() =>
-        Assert.Null(HotfixPackage.PatchTag(new Dictionary<string, string>())); // 대응표(네트워크)를 읽지 않음
+        Assert.Null(HotfixPackage.PatchTag(new Dictionary<string, string>(), null, _ => throw new InvalidOperationException())); // 대응표를 읽지 않음
+
+    // 패치 번호는 가장 앞선 지역(글로벌) 하나로만: 글로벌 버전이 대응표에 없으면 한국 번호로 넘어가지 않는다 (7.58h 글로벌만 먼저 패치된 날
+    // 한국의 7.58 을 붙여 이미 올린 릴리스와 겹쳤다). 한국 전용 중간 패치는 글로벌 번호로
+    [Theory]
+    [InlineData("2026.11.25.0000.0000", "2026.11.03.0000.0000", null)]     // 글로벌 7.58h 가 아직 대응표에 없음
+    [InlineData("2026.11.03.0000.0000", "2026.11.20.0000.0000", "7.58")]   // 한국 전용 중간 패치
+    [InlineData(null, "2026.11.03.0000.0000", "7.58")]                    // 글로벌 클라이언트 없음
+    public void PatchTagUsesTheLeadingRegionOnly(string? global, string korean, string? expected)
+    {
+        var table = new Dictionary<string, string> { ["2026.11.03.0000.0000"] = "7.58" };
+        var versions = new Dictionary<string, string> { [Region.Korean.Name] = korean };
+        if (global != null) versions[Region.Global.Name] = global;
+        Assert.Equal(expected, HotfixPackage.PatchTag(versions, null, v => table.GetValueOrDefault(v)));
+    }
+
+    // 통합 지역 opcode 맞추기를 했으면 그 기준 버전이 패치 번호 (설치된 글로벌이 없어 한국 7.58 만 있어도 7.58h 값을 넣은 패치본).
+    // 중국·대만만 있으면 opcode 가 통합인 중국을 먼저
+    [Fact]
+    public void PatchTagPrefersUnifiedVersionAndUnifiedRegions()
+    {
+        var table = new Dictionary<string, string> { ["2026.11.03.0000.0000"] = "7.58", ["2026.11.25.0000.0000"] = "7.58h" };
+        string? Retail(string v) => table.GetValueOrDefault(v);
+        var korean = new Dictionary<string, string> { [Region.Korean.Name] = "2026.11.03.0000.0000" };
+        Assert.Equal("7.58h", HotfixPackage.PatchTag(korean, "2026.11.25.0000.0000", Retail));
+        Assert.Null(HotfixPackage.PatchTag(korean, "2026.12.01.0000.0000", Retail)); // 기준 버전이 대응표에 없으면 직접 받음
+        var cnTc = new Dictionary<string, string>
+        {
+            [Region.TraditionalChinese.Name] = "2026.11.05.0000.0000", [Region.SimplifiedChinese.Name] = "2026.11.03.0000.0000",
+        };
+        Assert.Equal("7.58", HotfixPackage.PatchTag(cnTc, null, Retail));
+    }
 
     [Theory]
     [InlineData("IDA korean 2026.10.06", "IDA 직접 추출 ([finder](https://github.com/Yarukon/FFXIVNetworkOpcodes))")]
@@ -86,6 +143,10 @@ public class HotfixLinkTests
     [InlineData("수동 입력", "수동 입력")]                                      // 모르는 출처는 그대로
     [InlineData("수동 입력 +보충", "수동 입력 (빠진 항목은 다른 출처로 보충)")]
     [InlineData("Yarukon CN_2026 10", "[Yarukon CN_2026](https://github.com/Yarukon/FFXIVNetworkOpcodes/tree/master/output/CN_2026)")]
+    // 통합 지역 opcode 맞추기로 넣은 다른 지역의 값 (보충 표시는 그 뒤)
+    [InlineData("opcodediff 7.58h (글로벌 7.58h 값)",
+                "[opcodediff 7.58h](https://github.com/xivdev/opcodediff/blob/master/diffs/7.58h.diff.json), 글로벌 7.58h 값을 미리 넣음")]
+    [InlineData("수동 입력 (글로벌 7.58h 값) +보충", "수동 입력, 글로벌 7.58h 값을 미리 넣음 (빠진 항목은 다른 출처로 보충)")]
     public void OpcodeSourceLinkOtherForms(string source, string expected) =>
         Assert.Equal(expected, HotfixPackage.OpcodeSourceLink(source));
 

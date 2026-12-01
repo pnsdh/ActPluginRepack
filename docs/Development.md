@@ -66,6 +66,12 @@ GUI 간편 모드의 판단(`FixFlow.Decide`)이 모두 이것을 쓴다. 화면
   - `patchday-e2e.cmd [-Previous 3.0.3.1]`: 패치 당일 재현 — 직전 공식 릴리스를 베이스로(버전 표시만 최신으로), 가짜
     ACT(`ACTREPACK_ACT_CONFIG`)에 GUI 간편 모드로 확인 → 빌드 → 설치 → 되돌리기를 해 보고, 창을 닫으면 패치본 opcode 를
     최신 공식본과 비교한다.
+  - `update-rehearsal.cmd [-From 2.3.2] [-To 2.3.3]`: 자동 업데이트 리허설 — 직전 배포본(기본: GitHub 최신 릴리스, `dist\` 에
+    없으면 받음)에서 [지금 업데이트]를 눌러 `dist\` 의 새 배포본으로 바뀌는지 본다(창 제목·GUI·CLI 버전, 중간 파일이 남지 않는지).
+    배포 절차에서 `publish.ps1` 다음, 릴리스 전에 돌린다.
+  - `gui-capture.ps1 -Out <png> [-Invoke <버튼> ...] [-Toggle <체크박스> ...] [-Scroll 0~100]`: GUI 를 띄워 이름으로 조작한 뒤
+    창을 PNG 로 저장하고 체크박스 상태를 출력한다 (화면 확인·회귀 점검용).
+  - 둘 다 GUI 가 다시 쓰는 `gui.json` 을 바이트 그대로 되돌린다.
 
 ## 배포 묶음 — `.\publish.ps1`
 
@@ -107,7 +113,7 @@ GUI exe 버전을 확인하고, 지금 폴더의 파일을 바꿔 넣은 뒤 새
   확인한다. 개인키는 `%USERPROFILE%\.actrepack\release-signing-key.pem`(저장소 밖, 따로 백업, `ACTREPACK_SIGNING_KEY` 로
   다른 위치) — 잃으면 새 키를 넣은 버전을 사용자가 [직접 받기]로 한 번 받아야 한다. CLI `release-keygen` / `release-sign --zip`.
 - 시험: `ACTREPACK_UPDATE_FEED=<폴더>` 면 GitHub 대신 그 폴더의 `ActPluginRepack-<버전>-win-x64.zip`(+`.sha256`, `.sig`)을 새
-  버전으로 본다. `.\publish.ps1 -Version 2.0.1` 로 시험용 새 버전을 만든다.
+  버전으로 본다. `.\publish.ps1 -Version 2.0.1` 로 시험용 새 버전을 만든다. 배포 전 리허설은 `tests\manual\update-rehearsal.cmd`.
 
 ## 패치본 배포 — `hotfix`
 

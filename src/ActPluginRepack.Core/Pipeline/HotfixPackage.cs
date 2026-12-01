@@ -57,7 +57,7 @@ internal static class HotfixPackage
         if (config.Clients.Where(prepared.IsOutdated).Select(c => c.Name).ToList() is { Count: > 0 } skipped)
             warnings.Add($"{string.Join(", ", skipped)}: 게임이 최신 버전이 아니라 prepare 에서 빠졌습니다. 그 지역은 시그니처를 확인하지 못했습니다.");
 
-        tag ??= PatchTag(prepared.GameVersions)
+        tag ??= PatchTag(prepared)
                 ?? throw new ToolException("게임 버전에 맞는 패치 번호를 알 수 없습니다 (대응표가 아직 갱신되지 않음). 태그를 직접 지정하세요 (예: --tag 7.58).");
         if (TagProblem(tag) is { } problem) throw new ToolException(problem);
 
@@ -93,10 +93,16 @@ internal static class HotfixPackage
         tag.Length == 0 || tag.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || tag.Contains(' ') || tag.EndsWith('.')
             ? $"패치 번호(태그)로 쓸 수 없습니다: '{tag}' (예: 7.58)" : null;
 
-    // 클라이언트 버전 -> 패치 번호 (글로벌 먼저, 한국 전용 중간 패치처럼 대응표에 없는 버전은 건너뜀)
-    public static string? PatchTag(IReadOnlyDictionary<string, string> gameVersions) =>
-        gameVersions.OrderBy(kv => kv.Key == Region.Global.Name ? 0 : 1)
-            .Select(kv => GameVersions.RetailOf(kv.Value)).FirstOrDefault(r => r != null);
+    // 클라이언트 버전 -> 패치 번호. 가장 앞선 지역(글로벌, 없으면 한국, 그 밖) 하나의 버전으로만 정한다 — 한국 전용 중간 패치는
+    // 글로벌 번호로. 그 버전이 대응표에 없으면 다른 지역으로 넘어가지 않고 null(태그를 직접 받음): 글로벌만 먼저 패치된 날(7.58h)
+    // 한국의 옛 번호(7.58)를 붙이면 이미 올린 릴리스와 겹치고 내용과도 맞지 않는다.
+    // 통합 지역 opcode 맞추기를 했으면(unifiedTo) 그 기준 버전으로 — 설치된 클라이언트보다 새 값을 넣은 패치본이다.
+    public static string? PatchTag(MaterialState prepared) => PatchTag(prepared.GameVersions, prepared.UnifiedTo, GameVersions.RetailOf);
+
+    internal static string? PatchTag(IReadOnlyDictionary<string, string> gameVersions, string? unifiedTo, Func<string, string?> retailOf) =>
+        (unifiedTo ?? gameVersions.OrderBy(kv => kv.Key == Region.Global.Name ? 0 : kv.Key == Region.Korean.Name ? 1
+                                                 : Region.Find(kv.Key) is { CnOpcodes: true } ? 2 : 3)
+            .Select(kv => kv.Value).FirstOrDefault()) is { } version ? retailOf(version) : null;
 
     public static string Notes(Workspace ws, string tag, MaterialState prepared, BuildInfo built, IReadOnlyList<string> files)
     {
@@ -167,7 +173,8 @@ internal static class HotfixPackage
     // opcode 출처 이름(OpcodeCollector 가 붙인 것) -> 쓴 파일로 가는 링크
     public static string OpcodeSourceLink(string source)
     {
-        var (s, filled) = OpcodeSet.SplitFilled(source);
+        var (unfilled, filled) = OpcodeSet.SplitFilled(source);
+        var (s, from) = OpcodeSet.SplitUnified(unfilled);
         string[] w = s.Split(' ');
         string link = w[0] switch
         {
@@ -180,6 +187,7 @@ internal static class HotfixPackage
             "IDA" => $"IDA 직접 추출 ([finder](https://github.com/Yarukon/FFXIVNetworkOpcodes))",
             _ => s,
         };
+        if (from != null) link += $", {from} 값을 미리 넣음"; // 통합 지역 opcode 맞추기 — 이 지역은 아직 패치 전일 수 있다
         return filled ? $"{link} (빠진 항목은 다른 출처로 보충)" : link;
     }
 

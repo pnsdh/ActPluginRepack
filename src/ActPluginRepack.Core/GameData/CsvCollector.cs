@@ -2,8 +2,8 @@
 // 설치된 클라이언트에서 직접 추출(항상 정확)이 우선: xiv-data-oxidizer(설정 시) > SharpVision(설정 경로 > GitHub
 // 최신 릴리스). 둘 다 안 되면 공개 데이터마이닝 저장소. 앞의 것이 실패하면 다음 것으로 넘어간다.
 // 클라이언트가 설정에 없는 cn/tc 도 Action/Status 는 공개 저장소에서 받는다 (플러그인의 cn/tc 리소스가 그 둘뿐).
-// 이번 버전 것을 구하지 못한 언어가 있으면 끝에 ToolException — prepare 가 그 단계를 경고로 보여 준다
-// (빌드는 되지만 지난 패치의 이름이 들어가므로 조용히 넘기지 않는다).
+// 설치된 클라이언트의 언어를 이번 버전 것으로 구하지 못하면 끝에 ToolException — prepare 가 그 단계를 경고로 보여 준다
+// (빌드는 되지만 지난 패치의 이름이 들어가므로 조용히 넘기지 않는다). 클라이언트가 없는 cn/tc 는 출처 보고·기록에만 남긴다.
 internal sealed class CsvCollector(Workspace ws, AppConfig config, IReadOnlySet<string> sources, bool overwrite)
 {
     // --sources 이름
@@ -53,12 +53,19 @@ internal sealed class CsvCollector(Workspace ws, AppConfig config, IReadOnlySet<
             Log.Section($"[{region.Name}] (클라이언트 설정 없음)");
             if (!FromDatamining(leaf, region.CnOpcodes ? versionOf(region) : null, CsvConverter.ChineseSheets)) stale.Add(leaf);
         }
-        ThrowIfStale(stale);
+        // 클라이언트가 없는 지역의 이름은 그 언어로 플러그인을 쓰는 사람에게만 상관있고(해루봇의 중국 서버용은 다른 플러그인),
+        // 공개 저장소가 늦는 것은 사용자가 할 일이 없다 — 단계 경고로 만들지 않고 출처 보고·기록에만 남긴다
+        foreach (string leaf in stale) _sources[leaf] = StaleText;
+        if (stale.Count > 0)
+            Log.Note($@"[csv] {string.Join(", ", stale.Select(l => $@"input\csv\{l}"))}: 이번 게임 버전 데이터가 아직 없어 전에 받은 것을 그대로 씀 " +
+                     "(클라이언트가 없는 지역이라 경고하지 않음 — 나중에 다시 실행하면 갱신)");
     }
+
+    private const string StaleText = "이번 버전 것을 구하지 못해 전에 받은 것을 그대로 씁니다.";
 
     private void ThrowIfStale(List<string> leafs)
     {
-        foreach (string leaf in leafs) _sources[leaf] = "이번 버전 것을 구하지 못해 전에 받은 것을 그대로 씁니다.";
+        foreach (string leaf in leafs) _sources[leaf] = StaleText;
         if (leafs.Count > 0)
             throw new ToolException($@"{string.Join(", ", leafs.Select(l => $@"input\csv\{l}"))} 는 이번 게임 버전의 데이터를 구하지 못해 전에 받은 것을 그대로 둡니다. " +
                                     "빌드는 되지만 스킬·상태 이름이 지난 패치 것으로 들어갈 수 있으니 나중에 다시 실행하세요.");
